@@ -917,7 +917,7 @@ body {
 
 .crow {
   display: grid;
-  grid-template-columns: 190px 1fr 120px;   /* vendor | bar | amount */
+  grid-template-columns: 220px 1fr 120px;   /* vendor | bar | amount */
   align-items: center;
   gap: 14px;
   cursor: default;
@@ -1138,6 +1138,82 @@ body {
 
 .quote-block.is-best .qhead .qtotal { color: var(--ink); }
 .quote-block.is-best .qhead .qtotal small { color: rgba(24, 24, 27, .6); }
+
+/* vendor name with its quotation id underneath */
+.qhead .qwho {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.qhead .qwho .qmail { font-size: 11px; font-variant-numeric: tabular-nums; }
+
+/* short route in the header: "PEK → HRE · 1 stop" */
+.qroute {
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: .02em;
+  color: #fff;
+  background: rgba(255, 255, 255, .1);
+  border: 1px solid rgba(255, 255, 255, .14);
+  padding: 3px 9px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.qroute em {
+  font-style: normal;
+  font-weight: 600;
+  font-size: 11px;
+  color: rgba(255, 255, 255, .6);
+  margin-left: 6px;
+}
+
+.quote-block.is-best .qroute { color: var(--ink); background: rgba(24, 24, 27, .08); border-color: rgba(24, 24, 27, .14); }
+.quote-block.is-best .qroute em { color: rgba(24, 24, 27, .6); }
+
+/* tap the header to open / close the ticket */
+.qhead { cursor: pointer; user-select: none; }
+.qhead:focus-visible { outline: 3px solid var(--brand); outline-offset: -3px; }
+
+.qchev {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, .12);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  transition: transform .2s ease;
+}
+
+.qchev svg { width: 18px; height: 18px; fill: #fff; }
+.quote-block.is-best .qchev { background: rgba(24, 24, 27, .1); }
+.quote-block.is-best .qchev svg { fill: var(--ink); }
+.quote-block.collapsed .qchev { transform: rotate(-90deg); }
+.quote-block.collapsed .legs { display: none; }
+.quote-block.collapsed { margin-bottom: 10px; }
+
+/* quotation id under a vendor (chart, comparison grid, phone cards) */
+.crow .vname .vn { display: block; text-align: right; }
+.crow .vname .vqid,
+.vc-qid,
+.mc-qid {
+  display: block;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vc-qid { margin: -2px 0 6px; white-space: normal; overflow-wrap: anywhere; line-height: 1.3; }
+.mc-qid { margin: 2px 0 4px; }
 
 .best-flag {
   background: var(--ink);
@@ -2464,6 +2540,73 @@ table.cmp {
 }
 
 /* ---------- 11. Responsive ---------- */
+/* Tablet (and below): the flight-by-vendor grid gets cramped under ~1024px, so the
+   comparison switches to cards (2 per row here, 1 per row on phones). */
+@media (max-width: 1024px) {
+  .wrap {
+    padding: 0 18px;
+  }
+
+  .tbl-scroll {
+    display: none;
+  }
+
+  .cmp-cards {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 14px;
+  }
+
+  .kpis {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .kpi {
+    padding: 14px 16px 13px;
+  }
+
+  .kpi::before {
+    width: 90px;
+    height: 90px;
+    right: -30px;
+    top: -30px;
+  }
+
+  .kpi .k-icon {
+    top: 12px;
+    right: 12px;
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+  }
+
+  .kpi .k-icon svg {
+    width: 15px;
+    height: 15px;
+  }
+
+  .kpi .k-label {
+    font-size: 10.5px;
+    padding-right: 38px;
+  }
+
+  .kpi .k-value {
+    font-size: 20px;
+  }
+
+  .crow {
+    grid-template-columns: 205px 1fr 96px;
+    gap: 12px;
+  }
+
+  /* email is noise on smaller screens; the quotation id stays */
+  .qhead .qemail {
+    display: none;
+  }
+}
+
 @media (max-width: 720px) {
   .hero {
     padding: 22px 16px 76px;
@@ -2749,6 +2892,225 @@ table.cmp {
 
   .modal-btn {
     flex: 1 1 120px;
+  }
+}
+
+/* Phone polish: calmer, single-column dashboard — nothing runs off the screen edge */
+@media (max-width: 720px) {
+  .hero {
+    padding: 18px 14px 70px;
+  }
+
+  .hero p {
+    display: none;              /* the title says it; the tagline just pushed content down */
+  }
+
+  .hero h1 {
+    font-size: 18px;
+    line-height: 1.2;
+  }
+
+  .card {
+    border-radius: 16px;
+    margin-bottom: 12px;
+  }
+
+  .card-sub {
+    font-size: 12px;
+  }
+
+  /* status filter: just the label + select */
+  .statusbar-note {
+    display: none;
+  }
+
+  /* request cards: swipe one at a time, snapping into place */
+  .req-cards {
+    scroll-snap-type: x mandatory;
+    gap: 10px;
+    padding-bottom: 6px;
+  }
+
+  .req-card {
+    width: min(270px, 78vw);
+    scroll-snap-align: start;
+  }
+
+  /* info chips wrap onto a second line instead of being cut off */
+  .meta-chips {
+    flex-wrap: wrap;
+    overflow: visible;
+    margin: 0;
+    padding: 0;
+    gap: 6px;
+  }
+
+  .chip {
+    font-size: 11.5px;
+    padding: 5px 10px;
+  }
+
+  /* KPI tiles: 2 x 2, flat (no decorative blob) */
+  .kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+
+  .kpi {
+    padding: 13px 13px 12px;
+    border-radius: 14px;
+  }
+
+  .kpi::before {
+    display: none;
+  }
+
+  .kpi:hover {
+    transform: none;
+  }
+
+  .kpi .k-icon {
+    top: 10px;
+    right: 10px;
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+  }
+
+  .kpi .k-icon svg {
+    width: 13px;
+    height: 13px;
+  }
+
+  .kpi .k-label {
+    font-size: 9.5px;
+    padding-right: 32px;
+    line-height: 1.3;
+  }
+
+  .kpi .k-value {
+    font-size: 19px;
+    margin-top: 6px;
+  }
+
+  .kpi .k-note {
+    font-size: 11px;
+    line-height: 1.35;
+  }
+
+  /* chart: vendor + amount on one line, full-width bar underneath */
+  .chart-rows {
+    gap: 14px;
+  }
+
+  .crow {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "name fare" "bar bar";
+    gap: 6px 10px;
+    align-items: end;
+  }
+
+  .crow .vname {
+    grid-area: name;
+    justify-content: flex-start;
+    font-size: 13px;
+  }
+
+  .crow .vname .vn {
+    text-align: left;
+  }
+
+  .crow .v-av {
+    display: inline-flex;
+  }
+
+  .crow .fare {
+    grid-area: fare;
+    text-align: right;
+    font-size: 14px;
+  }
+
+  .crow .fare small {
+    display: none;              /* trip type is already in the chips above */
+  }
+
+  .track {
+    grid-area: bar;
+    height: 20px;
+  }
+
+  .bar::before {
+    width: 13px;
+    height: 13px;
+    margin-top: -6.5px;
+  }
+
+  /* comparison cards: one per row */
+  .cmp-cards {
+    display: flex;
+  }
+
+  /* route-flow ticket header: who + total on line 1, route + status on line 2 */
+  .qhead {
+    padding: 11px 12px;
+    gap: 8px;
+  }
+
+  .qhead .v-av {
+    width: 28px;
+    height: 28px;
+    font-size: 12px;
+  }
+
+  .qhead .qvendor {
+    font-size: 14px;
+  }
+
+  .qhead .spacer {
+    display: none;
+  }
+
+  .qhead .qwho {
+    flex: 1;
+  }
+
+  .qhead .qtotal {
+    order: 2;
+    margin-left: 0;
+  }
+
+  .qhead .qtotal small {
+    display: none;
+  }
+
+  .qhead .qchev {
+    order: 3;
+    width: 26px;
+    height: 26px;
+  }
+
+  .qhead::after {
+    content: "";
+    order: 4;
+    flex-basis: 100%;
+    height: 0;
+  }
+
+  .qhead .qroute,
+  .qhead .status-pill,
+  .qhead .best-flag {
+    order: 5;
+  }
+
+  .qroute {
+    font-size: 11.5px;
+  }
+
+  /* a little breathing room inside the open ticket */
+  .legs::before,
+  .legs::after {
+    display: none;              /* notch cut-outs crowd the narrow card */
   }
 }
 

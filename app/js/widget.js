@@ -194,7 +194,8 @@ function getDepartment() {
     console.log("ATRM role check → loginUser:", loggedInUser,
       "| depts:", mine.map(function (d) { return val(d.Department_Name); }).join(", ") || "(no HOD_Email match)",
       "| isFinanceUser:", isFinanceUser, "| isDirectorUser:", isDirectorUser);
-    applyDefaultStatus();                 // Finance lands on their queue (All statuses)
+    // role known: Directors get their "Pending for Director" option; each role its default view
+    if (allQuotes.length) buildStatusSelect(); else applyDefaultStatus();
     if (allQuotes.length) buildRequestCards();
     render(); // role now known — redraw so Approve buttons reflect it
   }).catch(function (err) {
@@ -236,7 +237,8 @@ function getDirector() {
     });
     recomputeDirector();
     console.log("ATRM director check (Department_Master) →", directorFromMaster, "| isDirectorUser:", isDirectorUser);
-    applyDefaultStatus();                 // Director lands on their queue (All statuses)
+    // Director lands on their queue ("Pending for Director")
+    if (allQuotes.length) buildStatusSelect(); else applyDefaultStatus();
     if (allQuotes.length) buildRequestCards();
     render();
   }).catch(function (err) {
@@ -655,9 +657,10 @@ function requestSummaries() {
   });
   return order.map(function (id) {
     var g = map[id];
-    // a specific status shows exactly that status (incl. Invalid); "All" drops Invalid
-    var visible = st ? g.filter(function (q) { return q.status === st; })
-                     : g.filter(function (q) { return !isInvalid(q.status); });
+    if (!inDirectorScope(g)) return null;      // Director: only requests with a quote over the threshold
+    // a specific status shows exactly that status (incl. Invalid); "All" drops Invalid;
+    // the Director filter shows the whole live request (see statusMatches)
+    var visible = g.filter(function (q) { return statusMatches(q, st, g); });
     return {
       id: id,
       first: visible[0] || g[0],
@@ -667,7 +670,29 @@ function requestSummaries() {
       openCount: visible.filter(function (q) { return isFresh(q.status); }).length,
       lowest: visible.length ? Math.min.apply(null, visible.map(function (q) { return q.total; })) : 0
     };
-  }).filter(function (s) { return s.matchCount > 0; });
+  }).filter(function (s) { return s && s.matchCount > 0; });
+}
+
+// special Quote Status filter value — Director's queue (listed only for Directors)
+var DIRECTOR_FILTER = "__director__";
+
+// does a quote show under the chosen Quote Status filter? g = every quote of its request.
+// Director filter: requests with a quote "Approval Pending by Director", showing that quote
+// AND the still-live alternatives (the Director may approve either) — not Rejected/Invalid.
+function statusMatches(q, st, g) {
+  if (st === DIRECTOR_FILTER) {
+    return g.some(function (x) { return isDirectorPending(x.status); }) &&
+      !isInvalid(q.status) && !/reject/i.test(q.status || "");
+  }
+  return st ? q.status === st : !isInvalid(q.status);
+}
+
+// A Director (who isn't also Finance) only handles requests over DIRECTOR_THRESHOLD:
+// a request is in scope when ANY of its quotes is above it. The cheaper quotes of an
+// in-scope request stay visible, since the Director may pick one of them instead.
+function inDirectorScope(g) {
+  if (VIEW_ONLY || !isDirectorUser || isFinanceUser) return true;
+  return g.some(function (q) { return q.total > DIRECTOR_THRESHOLD; });
 }
 
 // horizontal strip of selectable travel-request cards (replaces the old dropdown)
@@ -677,15 +702,22 @@ function buildRequestCards() {
   var st = currentStatus();
   var summaries = requestSummaries();
 
+  var dirQueue = st === DIRECTOR_FILTER;
+  var overTxt = "over " + CURRENCY.format(DIRECTOR_THRESHOLD).replace(/\.00$/, "");   // "over $1,000"
   if (sub) {
-    sub.innerHTML = st
-      ? 'Showing travel requests with a <b>' + esc(st) + '</b> quotation'
-      : 'All travel requests &mdash; use the Quote Status filter above to narrow down';
+    sub.innerHTML = dirQueue
+      ? "Requests waiting for your <b>Director approval</b> &mdash; quotations " + overTxt
+      : st
+        ? 'Showing travel requests with a <b>' + esc(st) + '</b> quotation'
+        : (isDirectorUser && !isFinanceUser && !VIEW_ONLY)
+          ? "All travel requests with a quotation " + overTxt + " &mdash; your approval level"
+          : 'All travel requests &mdash; use the Quote Status filter above to narrow down';
   }
 
   if (!summaries.length) {
     var msg;
-    if (VIEW_ONLY && !allowedRequests) msg = "Loading your travel requests&hellip;";
+    if (dirQueue) msg = "Nothing is waiting for your approval right now &mdash; all clear.";
+    else if (VIEW_ONLY && !allowedRequests) msg = "Loading your travel requests&hellip;";
     else if (VIEW_ONLY) msg = "You have no travel requests" + (st ? ' with a &ldquo;' + esc(st) + '&rdquo; quotation.' : ".");
     else msg = "No travel requests" + (st ? ' with a &ldquo;' + esc(st) + '&rdquo; quotation.' : " to show.");
     el.innerHTML = '<div class="req-empty">' + msg + "</div>";
@@ -701,9 +733,11 @@ function buildRequestCards() {
     var f = s.first;
     var unlinked = s.id === "(no travel request)";
     // chip: with a status filter → "2 approved"; otherwise the request's overall state
-    var chip = st
-      ? { text: s.matchCount + " " + statusWord(st), cls: isFresh(st) ? "open" : statusClass(st).replace("s-", "") }
-      : requestState(s.quotes);
+    var chip = dirQueue
+      ? { text: "Awaiting you", cls: "warn" }
+      : st
+        ? { text: s.matchCount + " " + statusWord(st), cls: isFresh(st) ? "open" : statusClass(st).replace("s-", "") }
+        : requestState(s.quotes);
     // both dates for a round trip (departure → return); just the one for a one-way
     var dateTxt = f.travelDate
       ? esc(f.travelDate) + (f.returnDate ? ' <span class="rc-arrow">&rarr;</span> ' + esc(f.returnDate) : "")
@@ -787,24 +821,32 @@ function paxLine(requestId) {
 }
 
 // dropdown of unique quote statuses; defaults to "Submitted" when present
+// Directors also get "Pending for Director" (their queue) right under "All statuses".
+// Safe to call again once the role is known — keeps the user's current pick.
 function buildStatusSelect() {
   var sel = document.getElementById("selStatus");
+  var prev = sel.value;
   var seen = {}, opts = [];
   allQuotes.forEach(function (q) {
     var s = q.status || "";
     if (s && !seen[s]) { seen[s] = true; opts.push(s); } // Invalid IS listed — picking it shows invalid quotes
   });
-  sel.innerHTML = '<option value="">All statuses</option>' +
+  var directorOpt = (isDirectorUser && !VIEW_ONLY)
+    ? '<option value="' + DIRECTOR_FILTER + '">Approval pending at Director</option>' : "";
+  sel.innerHTML = '<option value="">All statuses</option>' + directorOpt +
     opts.map(function (s) { return "<option>" + esc(s) + "</option>"; }).join("");
+  if (userChangedStatus && [].some.call(sel.options, function (o) { return o.value === prev; })) sel.value = prev;
   applyDefaultStatus();
 }
 
-// default Quote Status by role: Travel Desk → "Submitted" (their queue); Finance,
-// Director and the view page → "All statuses" so they see & act on forwarded/pending
-// requests (which aren't Submitted). Not re-applied once the user picks a status.
+// default Quote Status by role: Travel Desk → "Submitted" (their queue); Director →
+// always "Pending for Director" (their queue, even when empty); Finance and the view
+// page → "All statuses". Not re-applied once the user picks a status.
 var userChangedStatus = false;
 function defaultStatus() {
-  if (!VIEW_ONLY && !isFinanceUser && !isDirectorUser) return "Submitted";
+  if (VIEW_ONLY) return "";
+  if (isDirectorUser) return DIRECTOR_FILTER;
+  if (!isFinanceUser && !isDirectorUser) return "Submitted";
   return ""; // All statuses
 }
 function applyDefaultStatus() {
@@ -820,10 +862,10 @@ function applyDefaultStatus() {
 // excludes Invalid quotes.
 function currentQuotes() {
   var st = document.getElementById("selStatus").value;
-  return allQuotes.filter(function (q) {
-    if (q.requestId !== selectedRequest) return false;
-    return st ? q.status === st : !isInvalid(q.status);
-  }).sort(function (a, b) { return a.total - b.total; });
+  var g = groupOf(selectedRequest);
+  if (!inDirectorScope(g)) return [];
+  return g.filter(function (q) { return statusMatches(q, st, g); })
+    .sort(function (a, b) { return a.total - b.total; });
 }
 
 // best = record flagged is_lowest by the app, else the cheapest total
@@ -1162,9 +1204,12 @@ function renderKpis(quotes, best) {
   var totals = quotes.map(function (q) { return q.total; });
   var lo = Math.min.apply(null, totals), hi = Math.max.apply(null, totals);
   var avg = totals.reduce(function (a, b) { return a + b; }, 0) / totals.length;
+  // distinct vendors (one vendor may send several quotations)
+  var nVendors = quotes.reduce(function (s, q) { s[q.vendor] = 1; return s; }, {});
+  nVendors = Object.keys(nVendors).length;
 
   el.innerHTML =
-    kpi("Vendors quoting", String(quotes.length), esc(best.vendor) + " is lowest", "accent", KPI_ICONS.vendors) +
+    kpi("Vendors quoting", String(nVendors), quotes.length + " quotation" + (quotes.length > 1 ? "s" : "") + " in total", "accent", KPI_ICONS.vendors) +
     kpi("Lowest total", CURRENCY.format(lo), "by " + esc(best.vendor), "best", KPI_ICONS.lowest) +
     kpi("Average quote", CURRENCY.format(avg), "across all quotations", "", KPI_ICONS.average) +
     kpi("Potential saving", CURRENCY.format(hi - lo), "<b>lowest vs highest</b> quote", "saving", KPI_ICONS.saving);
@@ -1197,7 +1242,8 @@ function renderChart(quotes, best) {
   el.innerHTML = quotes.map(function (q, i) {
     var isBest = best && q.id === best.id;
     return '<div class="crow' + (isBest ? " is-best" : "") + '" data-i="' + i + '">' +
-      '<div class="vname">' + (isBest ? '<span class="best-tag">BEST</span>' : "") + avatar(q.vendor) + '<span class="vn">' + esc(q.vendor) + "</span></div>" +
+      '<div class="vname">' + (isBest ? '<span class="best-tag">BEST</span>' : "") + avatar(q.vendor) +
+      '<span class="vn">' + esc(q.vendor) + (q.quotationId ? '<small class="vqid">' + esc(q.quotationId) + "</small>" : "") + "</span></div>" +
       '<div class="track"><div class="bar" data-w="' + (q.total / max * 100).toFixed(1) + '"></div></div>' +
       '<div class="fare">' + CURRENCY.format(q.total) +
       "<small>" + esc(q.travelType || (q.legs.length + " flight" + (q.legs.length !== 1 ? "s" : ""))) + "</small></div></div>";
@@ -1276,8 +1322,23 @@ function renderFlow(quotes, best) {
   var el = document.getElementById("flow");
   if (!quotes.length) { el.innerHTML = ""; return; }
 
+  // phones & tablets: every ticket starts collapsed to its header (tap to open) except
+  // the best price — the full tickets made the page several screens long
+  var compact = window.matchMedia && window.matchMedia("(max-width: 1024px)").matches;
+
   el.innerHTML = quotes.map(function (q) {
     var isBest = best && q.id === best.id;
+    var collapsed = compact && !isBest;
+
+    // short route for the header: "PEK → HRE" (one-way) or "HRE ⇄ LHR" (round trip)
+    var dirs = directions(q), qroute = "";
+    if (dirs.length) {
+      var s0 = dirSummary(dirs[0].segs);
+      var a = airportCode(s0.from) || placeName(s0.from.city), b = airportCode(s0.to) || placeName(s0.to.city);
+      var stops = dirs[0].segs.length - 1;
+      qroute = '<span class="qroute">' + esc(a || "—") + (dirs.length > 1 ? " &#8644; " : " &rarr; ") + esc(b || "—") +
+        '<em>' + (stops ? stops + " stop" + (stops > 1 ? "s" : "") : "Non-stop") + "</em></span>";
+    }
 
     var legsHtml = directions(q).map(function (d) {
       var cls = d.dir === "ret" ? "ret" : "out";
@@ -1299,16 +1360,18 @@ function renderFlow(quotes, best) {
       return '<div class="dir-group">' + head + '<div class="dir-segs">' + segs + "</div></div>";
     }).join("");
 
-    return '<div class="quote-block' + (isBest ? " is-best" : "") + '">' +
-      '<div class="qhead">' +
+    return '<div class="quote-block' + (isBest ? " is-best" : "") + (collapsed ? " collapsed" : "") + '">' +
+      '<div class="qhead" role="button" tabindex="0" aria-expanded="' + !collapsed + '">' +
       avatar(q.vendor) +
-      '<span class="qvendor">' + esc(q.vendor) + "</span>" +
-      (q.quotationId ? '<span class="qmail">' + esc(q.quotationId) + "</span>" : "") +
-      (q.email ? '<span class="qmail">' + esc(q.email) + "</span>" : "") +
+      '<span class="qwho"><span class="qvendor">' + esc(q.vendor) + "</span>" +
+      (q.quotationId ? '<span class="qmail">' + esc(q.quotationId) + "</span>" : "") + "</span>" +
+      (q.email ? '<span class="qmail qemail">' + esc(q.email) + "</span>" : "") +
+      qroute +
       (q.status ? '<span class="status-pill ' + statusClass(q.status) + '">' + esc(q.status) + "</span>" : "") +
       (isBest ? '<span class="best-flag">★ BEST PRICE</span>' : "") +
       '<span class="spacer"></span>' +
       '<span class="qtotal"><small>TOTAL</small>' + CURRENCY.format(q.total) + "</span>" +
+      '<span class="qchev" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z"/></svg></span>' +
       "</div>" +
       '<div class="legs">' + (legsHtml || '<div class="card-sub">No ticket options in this quotation.</div>') + "</div>" +
       "</div>";
@@ -1450,13 +1513,15 @@ function renderTable(quotes, best, infant) {
   var vendors = [], seenV = {};
   quotes.forEach(function (q) { if (!seenV[q.vendor]) { seenV[q.vendor] = true; vendors.push(q.vendor); } });
 
-  // rows = distinct flight itineraries; a vendor that quoted one lands in its column
+  // rows = distinct flight itineraries; a vendor that quoted one lands in its column.
+  // A vendor quoting the SAME flights more than once gets an extra row per repeat —
+  // every quotation must stay visible (and approvable), none is silently dropped.
   var rowsMap = {}, order = [];
   quotes.forEach(function (q) {
-    var k = itineraryKey(q);
+    var base = itineraryKey(q), k = base, n = 1;
+    while (rowsMap[k] && rowsMap[k].byVendor[q.vendor]) k = base + "#" + (++n);
     if (!rowsMap[k]) { rowsMap[k] = { sample: q, byVendor: {} }; order.push(k); }
-    var cur = rowsMap[k].byVendor[q.vendor];
-    if (!cur || q.total < cur.total) rowsMap[k].byVendor[q.vendor] = q; // keep a vendor's cheaper quote
+    rowsMap[k].byVendor[q.vendor] = q;
   });
   var flightRows = order.map(function (k) { return rowsMap[k]; });
 
@@ -1526,6 +1591,7 @@ function renderTable(quotes, best, infant) {
       return '<td class="vcell' + (isLow ? " vbest" : "") + '" rowspan="' + span + '">' +
         (isLow ? '<span class="vbest-tag">Lowest</span>' : "") +
         '<div class="vc-fare">' + CURRENCY.format(vq.total) + "</div>" +
+        (vq.quotationId ? '<div class="vc-qid">' + esc(vq.quotationId) + "</div>" : "") +
         (vq.status ? '<span class="status-pill ' + statusClass(vq.status) + '">' + esc(vq.status) + "</span>" : "") +
         (canApprove(vq) ? '<button class="btn-approve' + (isLow ? " green" : "") + '" type="button" data-id="' + esc(vq.id) + '">Approve</button>' : "") +
         "</td>";
@@ -1606,6 +1672,7 @@ function renderCmpCards(flightRows, vendors, rowMin, recRow) {
       var isLow = vq.total === min;
       return '<div class="mc-fare' + (isLow ? " low" : "") + '">' +
         '<div class="mc-fare-l"><div class="mc-vendor">' + avatar(v) + " " + esc(v) + (isLow ? ' <span class="vbest-tag">Lowest</span>' : "") + "</div>" +
+        (vq.quotationId ? '<div class="mc-qid">' + esc(vq.quotationId) + "</div>" : "") +
         (vq.status ? '<span class="status-pill ' + statusClass(vq.status) + '">' + esc(vq.status) + "</span>" : "") + "</div>" +
         '<div class="mc-fare-r"><div class="mc-amt">' + CURRENCY.format(vq.total) + "</div>" +
         (canApprove(vq) ? '<button class="btn-approve' + (isLow ? " green" : "") + '" type="button" data-id="' + esc(vq.id) + '">Approve</button>' : "") +
@@ -1628,6 +1695,25 @@ document.getElementById("selStatus").addEventListener("change", function () {
   render();
 });
 document.getElementById("btnRefresh").addEventListener("click", GetRecords);
+
+// route-flow tickets: tap / Enter on the header opens or closes the ticket
+(function () {
+  var flow = document.getElementById("flow");
+  function toggle(head) {
+    var block = head.closest(".quote-block");
+    var open = block.classList.toggle("collapsed") === false;
+    head.setAttribute("aria-expanded", open);
+  }
+  flow.addEventListener("click", function (ev) {
+    var head = ev.target.closest(".qhead");
+    if (head) toggle(head);
+  });
+  flow.addEventListener("keydown", function (ev) {
+    if (ev.key !== "Enter" && ev.key !== " ") return;
+    var head = ev.target.closest(".qhead");
+    if (head) { ev.preventDefault(); toggle(head); }
+  });
+})();
 
 // selecting a travel-request card drives the whole view
 document.getElementById("reqCards").addEventListener("click", function (ev) {
